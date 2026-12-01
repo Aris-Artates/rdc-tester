@@ -23,6 +23,25 @@ import { roleInfo } from './roles.js';
 const ENV_FILE = path.join(ROOT, '.env');
 // The agency the agency-type accounts belong to (same ID on both sites: Vercel's data was migrated from WordPress).
 const QA_AGENCY = 54;
+// Vercel's Add New User dropdowns list names, not IDs: agency 54 (Bureau of the Treasury VIII) is listed by its acronym.
+const QA_AGENCY_NAME = 'BTR VIII';
+// Vercel's Member Type names for the IDs used in ACCOUNTS (as the Add New User form lists them, 2026-12-01).
+const MEMBER_TYPE_NAMES = {
+  1: 'Regional Development Council 8', 4: 'Department of Budget and Management 8', 5: 'Private Sector Representative',
+  6: 'Civil Society Organization', 7: 'Government Agency', 8: 'Local Government Unit', 9: 'Guest', 10: 'Investor',
+  16: 'DBM Reviewer', 18: 'CHED Reviewer', 19: 'NEDA Reviewer', 22: 'House of Representatives',
+};
+// Vercel's Role names for the WordPress roles; roles not listed here are matched by the checker role's name.
+const ROLE_NAMES = {
+  rdc_admin: 'RDC Admin', rdc_checker: 'RDC Checker', rdc_encoder: 'RDC Encoder', rdc_member: 'RDC Member',
+  rdc_approving_officer: 'RDC Approving Officer', agency_admin: 'Agency Admin', agency_head: 'Agency Head',
+  agency_checker: 'Agency Checker', agency_encoder: 'Agency Encoder', agency_guest: 'Agency Guest',
+  ps_representative: 'Private Sector Representative', cso_member: 'CSO Member', project_reviewer: 'Project Reviewer',
+  dbm_officer: 'DBM Officer', lgu_representative: 'LGU Representative',
+  congressional_representative: 'Congressional District Representative', guest_user: 'Guest User', investor: 'Investor',
+};
+// Compare names ignoring case, spacing, punctuation and doubled letters (Vercel lists "Congresssional").
+const sameName = (a, b) => { const n = s => s.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(.)\1+/g, '$1'); return n(a) === n(b); };
 
 /**
  * One row per account: checker role, username (same on both sites), WordPress role, member type ID (the
@@ -113,29 +132,77 @@ async function pickRole(page, typeSel, roleSel, a, site) {
   throw new Error(`no member type offers the role "${a.wpRole}" in the Add New User form`);
 }
 
+/**
+ * Vercel's Add New User dropdowns (Agency Name, Member Type, Role) are custom comboboxes that list names only:
+ * open one, read or click its options, close it with Escape (which closes only the list, not the dialog).
+ */
+const vercelSelect = (dialog, label) => ({
+  trigger: dialog.locator(`xpath=.//label[normalize-space()="${label}"]/following-sibling::button[@role="combobox"][1]`),
+  async options() {
+    await this.trigger.click();
+    const list = dialog.page().getByRole('option');
+    await list.first().waitFor({ timeout: 10000 });
+    const names = (await list.allInnerTexts()).map(s => s.trim());
+    await dialog.page().keyboard.press('Escape');
+    return names;
+  },
+  async pick(match) {
+    await this.trigger.click();
+    const list = dialog.page().getByRole('option');
+    await list.first().waitFor({ timeout: 10000 });
+    const names = (await list.allInnerTexts()).map(s => s.trim());
+    const i = names.findIndex(match);
+    if (i < 0) { await dialog.page().keyboard.press('Escape'); return null; }
+    await list.nth(i).click();
+    return names[i];
+  },
+});
+
+/**
+ * Choose the member type and role on Vercel. The Role list shows only the roles linked to the chosen member type,
+ * and a member type is required, so a role that no member type offers can't be created through this form.
+ */
+async function pickVercelRole(dialog, a) {
+  const type = vercelSelect(dialog, 'Member Type');
+  const role = vercelSelect(dialog, 'Role');
+  const roleName = ROLE_NAMES[a.wpRole] || a.name;
+  const planned = MEMBER_TYPE_NAMES[a.memberType];
+  const types = (await type.options()).filter(t => !/^Select /.test(t));
+  for (const t of [planned, ...types.filter(t => t !== planned)].filter(Boolean)) {
+    if (!(await type.pick(n => n === t))) continue;
+    if (await role.pick(n => sameName(n, roleName))) return t === planned ? '' : ` (member type ${t})`;
+  }
+  throw new Error(`no member type offers the role "${roleName}" in Vercel's Add New User form (link it to a member type in Settings first)`);
+}
+
 async function createVercel(page, a, password) {
   // The dialog's labels are not tied to their fields (no "for"): each field is the element right after its label.
-  const after = (label, tag) => `xpath=//label[normalize-space()="${label}"]/following-sibling::${tag}[1]`;
-  const field = l => page.locator(after(l, 'input'));
+  const dialog = page.getByRole('dialog');
+  const field = l => dialog.locator(`xpath=.//label[normalize-space()="${l}"]/following-sibling::input[1]`);
   // The dialog shows "Loading…" while it fetches every agency, member type and role. That is sometimes very slow
   // or never answers, so a dialog still loading after 45 s is closed and the page opened again (3 tries).
   for (let attempt = 1; ; attempt++) {
     await page.goto(abs('/accounts/users'), { waitUntil: 'domcontentloaded', timeout: config.pageTimeoutMs });
     await settle(page);
-    const add = page.getByRole('button', { name: '+ Add New User' });
-    if (!(await add.count())) throw new Error('no "+ Add New User" button: the setup admin is not a Vercel admin');
-    await add.click();
+    const add = page.getByRole('button', { name: /Add New User/ });
+    if (!(await add.count())) throw new Error('no "Add New User" button: the setup admin is not a Vercel admin');
+    await add.first().click();
     if (await field('Username').waitFor({ timeout: 45000 }).then(() => true, () => false)) break;
     if (attempt === 3) throw new Error('the Add New User form stayed on "Loading…" (3 tries of 45 s)');
   }
+  if (a.agency && !(await vercelSelect(dialog, 'Agency Name').pick(n => n === QA_AGENCY_NAME))) {
+    throw new Error(`the Agency Name list has no "${QA_AGENCY_NAME}"`);
+  }
   await field('Username').fill(a.username);
-  await page.locator(after('Password', 'div') + '//input').fill(password);
-  const note = await pickRole(page, after('Member Type', 'select'), after('Role', 'select'), a, 'vercel');
-  if (a.agency) await page.locator(after('Agency Name', 'select')).selectOption(String(QA_AGENCY));
+  await dialog.locator('input[autocomplete="new-password"]').fill(password);
+  const note = await pickVercelRole(dialog, a);
+  // Don't email the made-up @rdc8ims.test address: untick "Send User Notification" (ticked by default).
+  const notify = dialog.getByRole('checkbox', { name: /Send User Notification/ });
+  if (await notify.count()) await notify.uncheck();
   await field('First Name').fill('QA');
   await field('Last Name').fill(a.name);
   await field('Email Address').fill(`${a.username}@rdc8ims.test`);
-  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await dialog.getByRole('button', { name: 'Save Changes' }).click();
   const toast = page.locator('[data-sonner-toast]').last();
   await toast.waitFor({ timeout: 20000 });
   const text = (await toast.innerText()).replace(/\s+/g, ' ').trim();
