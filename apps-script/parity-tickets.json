@@ -1,27 +1,26 @@
 {
-  "exported": "2026-11-10T08:30:00.000Z",
-  "from": "Kenneth's UPDATE as of 11-09-2026 list, Freedcamp task 74155133 (the items not already done or ticketed; #240-#258 were made on the sheet directly)",
-  "parent": "74155133",
+  "exported": "2026-12-21T03:00:00.000Z",
+  "from": "Staging check (evims.vercel.app) of the latest rdc-d merge and tickets #404-#411: inconsistencies found along the way",
   "tickets": [
     {
-      "title": "FEAT: Profile - Two-factor - Build two-factor sign-in, or hide the switch",
-      "description": "From the 11-09 update list (Accounts, settings and home). The Profile page's two-factor switch is disabled with \"Add a second step when you log in. Not available yet.\" (profile.tsx:208-213). Build two-factor sign-in, or hide the switch until it exists. Decide which with the team first."
+      "title": "BUG: Reviews - Review Form - Description / Rationale correction leaves out the Rationale",
+      "description": "Found on staging (Review Form, PPA 16561, reviewer account). The \"Description / Rationale\" row shows the agency's Description and Rationale together (ProjectReviewTabs.tsx richAnswer(d.description, d.rationale)), but \"Propose corrected value\" on that row is prefilled with and saves only the Description (project-data.ts TEXT_CORRECTIONS.rationale -> key \"description\"). A reviewer cannot correct the Rationale, and an approved correction replaces only the Description while the row still shows the old Rationale under it. Either correct both fields (two editors or one per field), or split the row so each correction matches what is shown."
     },
     {
-      "title": "FEAT: Home - Public stats - Figures from the database",
-      "description": "From the 11-09 update list (Accounts, settings and home). The public homepage's figures (Projects Mapped 7,579, Indicative Investment, Implementing Agencies, Fiscal Years Covered) are fixed numbers (index.tsx:99-101, :145). Compute them from the database with the same calculation as the member portal's (portal.tsx:411), public scope only."
+      "title": "BUG: Reviews - Review Form - Correction limit is 20,000 characters but the proposal form allows 10,000",
+      "description": "Found on staging. Reviewer corrections of Description / Rationale and Expected outputs accept up to 20,000 visible characters (project-data.ts TEXT_CORRECTIONS max 20000), while the agency's proposal form refuses more than 10,000 (proposal-edit.ts proposalTextSchema: \"Enter no more than 10,000 characters.\"). An approved correction longer than 10,000 characters is saved on the project, and the agency can then no longer save Project Details without cutting it. Use one shared limit for both (10,000 unless the original site allows more)."
     },
     {
-      "title": "FEAT: Home - Public links - Announcements archive and Read more, Citizen Services, footer agency names",
-      "description": "From the 11-09 update list (Accounts, settings and home). Public homepage links lead nowhere: Announcements \"View archive\" and \"Read more\" (index.tsx:510, :542; now around :467 and :504), Citizen Services \"Track a project\" and \"Download open data\", and the footer agency names. Wire each to a real page (Homepage News is saved in home_news since #224), or remove it."
+      "title": "BUG: Reviews - Review Form - An empty formatted answer shows a blank instead of \"-\"",
+      "description": "Found in the code while checking the review-form rich text fix. richAnswer (ProjectReviewTabs.tsx) shows \"-\" only when proposalRichText returns an empty string, but proposalRichText keeps empty-looking editor HTML as is (\"<p><br></p>\", \"<p>&nbsp;</p>\", \"<br>\", checked with a vitest run). A Description, Rationale or Expected outputs cleared in the editor then shows as an empty cell on the Review Form instead of \"-\" like the project profile. Treat answers with no visible text as empty (the visible-text helper used for completeness checks)."
     },
     {
-      "title": "CHORE: Cleanup - Delete unused sample code",
-      "description": "From the 11-09 update list (Cleanup). Delete unused sample code: src/lib/agencies.ts and src/components/DeptDialog.tsx; the uploads rows in records.ts:14-33 (move the Upload type to records.bulk-upload.tsx); the known set in PpaCells.tsx:3-6; the sample rows in proposals.ts:48-81 (move the fixtures into src/test/proposals.test.ts). The Project Profile still falls back to the sample proposals for non-numeric IDs; see the Project Profile ticket (#243) before removing them."
+      "title": "BUG: Navigation - Reports menu - Opens Department of Education VIII instead of all agencies",
+      "description": "Found on staging. The top menu's Reports link and each Reports submenu item (AppShell.tsx, Reports NavGroup) open /reports with agency \"Department of Education VIII\" fixed in the link, so every member lands on that agency's report. The Reports page's own default and the Member Portal Home quick link use All. Make the menu use the same default as the page (All, or the member's own agency where the account is limited to one); check the original site's default first."
     },
     {
-      "title": "DOCS: Notes - Update outdated AGENTS notes",
-      "description": "From the 11-09 update list (Cleanup). Update outdated notes: src/lib/AGENTS.md (Accounts section) still says Agencies, Sectors, Member Types and Groups keep their mutations disabled, but they are now wired; src/components/AGENTS.md:3 says the Development Framework SDG pages use a browser-only in-memory store, but they use sdgs.functions.ts; it also still calls ProposalTabs layout-only until Phase 2."
+      "title": "UI: Project Proposals - Cost Components - Totals show one decimal place (5,012.5)",
+      "description": "UI only. Found on staging while testing #405: with Personnel Services 12.5 and MOOE 5,000 the row Total and TOTAL COST show \"5,012.5\" and the PS column \"12.5\" (ProposalTabs.tsx peso() uses maximumFractionDigits 2 with no minimum). Peso amounts with centavos should show two decimals (5,012.50); whole amounts can stay without decimals."
     }
   ]
 }
